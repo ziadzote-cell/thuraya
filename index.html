@@ -12,6 +12,12 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
   <style>
+    .study-form { margin-top:14px; padding:15px; }
+    .study-notice { margin:10px 0 13px; padding:11px 12px; border:1px solid rgba(242,207,141,.18); border-radius:14px; color:var(--muted); background:rgba(242,207,141,.055); font-size:12px; line-height:1.8; }
+    .study-output-stack { display:grid; gap:12px; margin-top:14px; }
+    .study-question { padding:13px; border:1px solid var(--line); border-radius:17px; background:var(--surface); }
+    .study-feedback { min-height:22px; margin:8px 0 0; color:var(--muted); font-size:12px; }
+    .study-source-count { text-align:left; direction:ltr; }
     :root {
       color-scheme: dark;
       --bg: #080b16;
@@ -563,7 +569,7 @@
         }));
         migrated.classes=objectArray(raw.classes).map(item=>({...item,id:safeText(item.id||createID()),title:safeText(item.title,'حصة'),day:Math.max(0,Math.min(6,Number(item.day)||0)),start:/^\d{2}:\d{2}$/.test(item.start||'')?item.start:'08:00',end:/^\d{2}:\d{2}$/.test(item.end||'')?item.end:'08:45',room:safeText(item.room)}));
         migrated.exams=objectArray(raw.exams).map(item=>({...item,id:safeText(item.id||createID()),kind:'exam',title:safeText(item.title,'اختبار'),subject:safeText(item.subject,'عام'),date:validDate(item.date)?item.date:todayKey(),time:/^\d{2}:\d{2}$/.test(item.time||'')?item.time:'08:00',remindDays:[0,1,3].includes(Number(item.remindDays))?Number(item.remindDays):1}));
-        migrated.notes=objectArray(raw.notes).map(item=>({...item,id:safeText(item.id||createID()),title:safeText(item.title,'مذكرة'),subject:safeText(item.subject,'عام'),content:safeText(item.content),updatedAt:typeof item.updatedAt==='string'?item.updatedAt:''}));
+        migrated.notes=objectArray(raw.notes).map(item=>({...item,id:safeText(item.id||createID()),title:safeText(item.title,'مذكرة'),subject:safeText(item.subject,'عام'),content:String(item.content??'').slice(0,20000),updatedAt:typeof item.updatedAt==='string'?item.updatedAt:''}));
         migrated.projects=objectArray(raw.projects).map(item=>({...item,id:safeText(item.id||createID()),title:safeText(item.title,'مشروع'),subject:safeText(item.subject,'عام'),dueDate:validDate(item.dueDate)?item.dueDate:'',description:safeText(item.description),steps:objectArray(item.steps).map(step=>({title:safeText(step.title,'خطوة').slice(0,120),done:Boolean(step.done)}))}));
         migrated.calendarEvents=(Array.isArray(raw.calendarEvents)?objectArray(raw.calendarEvents):fallback.calendarEvents).map(item=>({...item,id:safeText(item.id||createID()),title:safeText(item.title,'موعد'),date:validDate(item.date)?item.date:todayKey(),endDate:validDate(item.endDate)?item.endDate:'',kind:item.kind==='exam'?'exam':'holiday',source:safeText(item.source||'التقويم الدراسي'),description:safeText(item.description)}));
         migrated.flashcards=objectArray(raw.flashcards);
@@ -629,6 +635,7 @@
       let entityKind = '';
       let entityID = '';
       let noteQuery = '';
+      let studyResult = null;
       let timerInterval = null;
       let toastTimer = null;
 
@@ -887,13 +894,14 @@
         main.querySelectorAll('[data-delete]').forEach(btn=>btn.addEventListener('click',()=>deleteEntity(btn.dataset.delete,btn.dataset.id)));
       }
       function renderLibrary() {
-        const tabs=[['notes','مذكراتي'],['projects','مشاريعي'],['flashcards','بطاقاتي'],['progress','إنجازي'],['settings','الإعدادات']];
+        const tabs=[['study','مساعد الدرس'],['notes','مذكراتي'],['projects','مشاريعي'],['flashcards','بطاقاتي'],['progress','إنجازي'],['settings','الإعدادات']];
         const tabBar=`<div class="system-tabs" role="tablist" aria-label="مساحتي" style="margin-top:15px">${tabs.map(([key,label])=>`<button role="tab" aria-selected="${librarySection===key}" class="system-tab ${librarySection===key?'active':''}" type="button" data-library-tab="${key}">${label}</button>`).join('')}</div>`;
         if(flashcardReviewMode){renderFlashcardPractice();return;}
         if(librarySection==='progress') { renderProgress();const root=main.querySelector('.view');root.querySelector('.eyebrow').textContent='مساحة تعلمك الخاصة';root.querySelector('.page-title').textContent='مساحتي';root.querySelector('.page-subtitle').textContent='شوف تقدّمك الأسبوعي، وارجع لعاداتك الصغيرة.';root.querySelector('.page-subtitle').insertAdjacentHTML('afterend',tabBar);root.insertAdjacentHTML('beforeend',`<section class="soft-card" style="margin-top:16px;padding:15px"><div class="record-title">حفظ بياناتك</div><div class="record-meta">بياناتك محفوظة على جهازك فقط. احتفظ بنسخة خارجية إذا رغبت.</div><div class="backup-row"><button type="button" class="button secondary" data-backup>تصدير النسخة</button><button type="button" class="button secondary" data-import>استيراد نسخة</button><input id="backupFile" type="file" accept="application/json,.json" hidden></div></section>`);bindLibraryTabs();bindBackupControls();return; }
         if(librarySection==='settings') { renderSettings();const root=main.querySelector('.view');root.querySelector('.page-subtitle').insertAdjacentHTML('afterend',tabBar);bindLibraryTabs();bindBackupControls();bindSettings();return; }
         let content='';
-        if(librarySection==='notes') {
+        if(librarySection==='study') { content=studyGeneratorMarkup(); }
+        else if(librarySection==='notes') {
           const query=noteQuery.trim().toLowerCase();const notes=[...state.notes].sort((a,b)=>(b.updatedAt||'').localeCompare(a.updatedAt||''));const noteSearchText=new Map(notes.map(note=>[note.id,`${note.title} ${note.subject} ${note.content}`.toLowerCase()]));const filteredNotes=notes.filter(note=>!query||noteSearchText.get(note.id).includes(query));const visibleNoteIDs=new Set(filteredNotes.map(note=>note.id));
           content=`<div class="form-field"><label for="noteSearch">ابحث في مذكراتك</label><input id="noteSearch" type="search" value="${escapeHTML(noteQuery)}" placeholder="عنوان أو مادة أو كلمة" /></div><div class="section-head"><div><h2 class="section-title">مذكراتك</h2><div class="section-caption">أفكار الدرس · اسحب المذكرة للحذف</div></div><button class="text-button" data-add-note>+ مذكرة</button></div><div class="record-list">${notes.map(note=>`<article class="record-card swipeable" data-note-id="${escapeHTML(note.id)}" data-delete-kind="note" data-delete-id="${escapeHTML(note.id)}" ${visibleNoteIDs.has(note.id)?'':'hidden'}><div class="record-top"><div><div class="record-title">${escapeHTML(note.title)}</div><div class="record-meta">${escapeHTML(note.subject||'عام')} · ${note.updatedAt?monthDayFmt.format(parseDate(note.updatedAt.slice(0,10))):'مذكرة محفوظة'}</div></div><div class="record-actions"><button type="button" aria-label="تعديل المذكرة" data-edit="note" data-id="${escapeHTML(note.id)}">✎</button><button type="button" class="delete" aria-label="حذف المذكرة" data-delete="note" data-id="${escapeHTML(note.id)}">×</button></div></div><div class="note-snippet">${escapeHTML(note.content||'مذكرة جديدة')}</div></article>`).join('')}</div><div class="empty-card" data-note-empty ${filteredNotes.length?'hidden':''}>${query?'ما لقيت مذكرة بهالكلمات.':'اكتب ملاحظتك الأولى، وثريّا تحفظها لك تلقائيًا.'}</div>`;
         } else if(librarySection==='flashcards') {
@@ -905,6 +913,7 @@
         }
         main.innerHTML=`<div class="view"><div class="eyebrow">مساحة تعلمك الخاصة</div><h1 class="page-title">مساحتي</h1><p class="page-subtitle">مذكراتك ومشاريعك محفوظة تلقائيًا على جهازك.</p>${tabBar}${content}<section class="soft-card" style="margin-top:17px;padding:14px"><div class="record-title">نسخة احتياطية</div><div class="record-meta">صدّر بياناتك أو استعد نسخة محفوظة سابقًا.</div><div class="backup-row"><button type="button" class="button secondary" data-backup>تصدير النسخة</button><button type="button" class="button secondary" data-import>استيراد نسخة</button><input id="backupFile" type="file" accept="application/json,.json" hidden></div></section><div class="footer-note">بياناتك تبقى على جهازك، والتصدير بيدك</div></div>`;
         bindLibraryTabs();
+        if(librarySection==='study') bindStudyGenerator();
         const noteSearch=main.querySelector('#noteSearch');if(noteSearch){const noteSearchText=new Map(state.notes.map(note=>[note.id,`${note.title} ${note.subject} ${note.content}`.toLowerCase()]));noteSearch.addEventListener('input',event=>{noteQuery=event.target.value;const query=noteQuery.trim().toLowerCase();let visible=0;main.querySelectorAll('[data-note-id]').forEach(row=>{const match=!query||noteSearchText.get(row.dataset.noteId)?.includes(query);row.hidden=!match;if(match)visible++;});const empty=main.querySelector('[data-note-empty]');if(empty){empty.hidden=visible>0;empty.textContent=query?'ما لقيت مذكرة بهالكلمات.':'اكتب ملاحظتك الأولى، وثريّا تحفظها لك تلقائيًا.';}});}
         main.querySelector('[data-add-note]')?.addEventListener('click',()=>openEntityModal('note'));
         main.querySelector('[data-add-flashcard]')?.addEventListener('click',()=>openEntityModal('flashcard'));
@@ -914,6 +923,94 @@
         main.querySelectorAll('[data-delete]').forEach(btn=>btn.addEventListener('click',()=>deleteEntity(btn.dataset.delete,btn.dataset.id)));
         main.querySelectorAll('[data-project-step]').forEach(input=>input.addEventListener('change',()=>{const project=state.projects.find(item=>item.id===input.dataset.projectStep);if(!project)return;project.steps[Number(input.dataset.step)].done=input.checked;save();haptic(input.checked?'success':'light');renderLibrary();}));
         bindBackupControls();
+      }
+      function studyGeneratorMarkup() {
+        const subjects=allSubjects().map(subject=>`<option value="${escapeHTML(subject)}" ${subject==='علوم'?'selected':''}>${escapeHTML(subject)}</option>`).join('');
+        const notes=state.notes.filter(note=>String(note.content||'').trim()).map(note=>`<option value="${escapeHTML(note.id)}">${escapeHTML(note.title)} · ${escapeHTML(note.subject||'عام')}</option>`).join('');
+        return `<section class="soft-card study-form">
+          <div class="record-top"><div><div class="record-title">اختبر نفسك من محتوى الدرس</div><div class="record-meta">حدد المادة والنطاق، ثم الصق النص أو اختر مذكرة محفوظة.</div></div><div class="stat-icon lavender">✦</div></div>
+          <div class="study-notice">الملخص والأسئلة تُبنى من النص الذي تدخله أو من مذكراتك. ثُريّا لا تجلب محتوى الكتب تلقائيًا؛ إذا اخترت فصلًا كاملًا أو الكتاب، أضف محتواه لتكون المراجعة أدق.</div>
+          <form id="studyGeneratorForm">
+            <div class="form-grid">
+              <div class="form-field"><label for="studySubject">المادة</label><select id="studySubject" name="subject">${subjects}</select></div>
+              <div class="form-field"><label for="studyGrade">الصف / المرحلة</label><input id="studyGrade" name="grade" maxlength="60" value="${escapeHTML(state.profile.grade||'')}" placeholder="مثال: ثاني متوسط"></div>
+              <div class="form-field"><label for="studyTerm">الفصل الدراسي</label><select id="studyTerm" name="term"><option value="الأول">الأول</option><option value="الثاني">الثاني</option><option value="الثالث">الثالث</option></select></div>
+              <div class="form-field"><label for="studyScope">نطاق المراجعة</label><select id="studyScope" name="scope"><option value="lesson">درس واحد</option><option value="unit">وحدة / فصل</option><option value="term">الفصل الدراسي كامل</option><option value="book">الكتاب كامل</option></select></div>
+              <div class="form-field"><label for="studyUnit">الوحدة أو الفصل</label><input id="studyUnit" name="unit" maxlength="100" placeholder="مثال: الفصل الثالث"></div>
+              <div class="form-field"><label for="studyLesson">عنوان الدرس (اختياري)</label><input id="studyLesson" name="lesson" maxlength="100" placeholder="مثال: تركيب الخلية"></div>
+              <div class="form-field" style="grid-column:1/-1"><label for="studySavedNote">استخدم مذكرة محفوظة (اختياري)</label><select id="studySavedNote"><option value="">سأضيف النص بنفسي</option>${notes}</select></div>
+            </div>
+            <div class="form-field"><label for="studySourceText">نص الدرس أو ملاحظاتك</label><textarea class="form-control" id="studySourceText" name="source" maxlength="40000" required placeholder="الصق شرح الدرس أو نقاطه الأساسية هنا…"></textarea><div class="record-meta study-source-count" id="studyTextCount">٠ / ٤٠٬٠٠٠</div></div>
+            <div class="form-field"><label for="studyOutputType">وش تبي أجهز لك؟</label><select id="studyOutputType" name="output"><option value="all">اختبار + ملخص + بطاقات مراجعة</option><option value="quiz">اختبار تفاعلي</option><option value="summary">ملخص للمراجعة</option><option value="flashcards">بطاقات مراجعة</option></select></div>
+            <button class="button primary full" type="submit">جهّز مراجعتي</button>
+          </form>
+        </section><div id="studyGeneratorOutput" aria-live="polite"></div>`;
+      }
+      function bindStudyGenerator() {
+        const form=main.querySelector('#studyGeneratorForm'),source=main.querySelector('#studySourceText'),sourceNote=main.querySelector('#studySavedNote'),count=main.querySelector('#studyTextCount');
+        source?.addEventListener('input',()=>{if(count)count.textContent=`${arabicNumber(source.value.length)} / ٤٠٬٠٠٠`;});
+        sourceNote?.addEventListener('change',()=>{const note=state.notes.find(item=>String(item.id)===sourceNote.value);if(!note)return;source.value=note.content||'';const subject=main.querySelector('#studySubject');if([...subject.options].some(option=>option.value===note.subject))subject.value=note.subject;main.querySelector('#studyLesson').value=note.title||'';if(count)count.textContent=`${arabicNumber(source.value.length)} / ٤٠٬٠٠٠`;});
+        form?.addEventListener('submit',generateStudyKit);
+      }
+      function splitStudySentences(text) {
+        let sentences=String(text||'').replace(/\r/g,'').split(/\n+/).flatMap(line=>line.split(/[.!؟?؛]+/g)).map(line=>line.replace(/^[\s•·\-–*]+/,'').trim()).filter(line=>line.length>=20);
+        if(sentences.length<2) { const words=String(text||'').trim().split(/\s+/);if(words.length>24){sentences=[];for(let i=0;i<words.length;i+=20)sentences.push(words.slice(i,i+20).join(' '));} }
+        return [...new Set(sentences)].slice(0,250);
+      }
+      function pickStudySamples(items,limit) {
+        if(items.length<=limit)return items.map((text,index)=>({text,index}));
+        const chosen=[];for(let i=0;i<limit;i++){const index=Math.round(i*(items.length-1)/(limit-1));chosen.push({text:items[index],index});}return chosen;
+      }
+      function normalizeStudyAnswer(value) {
+        return String(value||'').toLowerCase().replace(/[\u064B-\u065F\u0670]/g,'').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/[ـ\s\p{P}\p{S}]/gu,'').trim();
+      }
+      function studyKeyword(sentence) {
+        const stop=new Set(['الذي','التي','الذين','اللاتي','من','في','على','الى','إلى','عن','هذا','هذه','ذلك','تلك','هو','هي','كان','كانت','يكون','تكون','يتم','يمكن','هناك','حيث','كل','بعض','بين','كما','بعد','قبل','عند','عندما','أو','او','ثم','لكن','لأن','قد','إن','أن','مع','فإن','فهي','وهي','وهو','هذه','المادة','الدرس']);
+        const words=(String(sentence).match(/[\u0621-\u064A\u066E-\u06D3]{3,}/g)||[]).filter(word=>word.length>=4&&!stop.has(normalizeStudyAnswer(word)));
+        words.sort((a,b)=>b.length-a.length);return words[0]||'';
+      }
+      function makeStudyQuestions(sentences) {
+        const selected=pickStudySamples(sentences,10),seen=new Set(),questions=[];
+        selected.forEach(({text})=>{const answer=studyKeyword(text);if(!answer||seen.has(normalizeStudyAnswer(answer)))return;seen.add(normalizeStudyAnswer(answer));questions.push({prompt:`أكمل العبارة: ${text.replace(answer,'ــــــــ')}`,answer});});
+        return questions;
+      }
+      function generateStudyKit(event) {
+        event.preventDefault();const data=new FormData(event.currentTarget),source=String(data.get('source')||'').trim();
+        if(source.length<60){toast('أضف نصًا أطول من الدرس أو اختر مذكرة فيها شرح كافٍ');return;}
+        const sentences=splitStudySentences(source);if(!sentences.length){toast('ما قدرت أستخرج عبارات من النص؛ ألصق شرحًا أو نقاطًا كاملة.');return;}
+        const signals=['يعرف','يسمى','يتكون','تتكون','ينقسم','ينتج','يسبب','وظيفة','عملية','قانون','قاعدة','مثال','من أهم','يحدث','يؤدي'];
+        const ranked=sentences.map((text,index)=>({text,index,score:signals.reduce((score,word)=>score+(text.includes(word)?2:0),Math.min(2,Math.floor(text.length/120)))})).sort((a,b)=>b.score-a.score||a.index-b.index).slice(0,8).sort((a,b)=>a.index-b.index);
+        const questions=makeStudyQuestions(sentences);const scopeNames={lesson:'درس واحد',unit:'وحدة / فصل',term:'الفصل الدراسي كامل',book:'الكتاب كامل'};
+        const subject=String(data.get('subject')||'علوم'),grade=String(data.get('grade')||'').trim(),term=String(data.get('term')||'الأول'),scope=String(data.get('scope')||'lesson'),unit=String(data.get('unit')||'').trim(),lesson=String(data.get('lesson')||'').trim();
+        const title=[subject,grade,`الفصل ${term}`,unit,lesson].filter(Boolean).join(' · ');
+        studyResult={title,subject,grade,term,scope,scopeName:scopeNames[scope]||'مراجعة',unit,lesson,summary:ranked.map(item=>item.text),questions,output:String(data.get('output')||'all'),saved:false,checked:{}};
+        renderStudyResult(studyResult);haptic('success');
+      }
+      function renderStudyResult(kit) {
+        const output=main.querySelector('#studyGeneratorOutput');if(!output)return;
+        const showSummary=['all','summary'].includes(kit.output),showQuiz=['all','quiz'].includes(kit.output),showCards=['all','flashcards'].includes(kit.output);
+        const summary=showSummary?`<section class="soft-card" style="padding:15px"><div class="record-title">ملخص استخراجي</div><div class="record-meta">${escapeHTML(kit.scopeName)} · ${escapeHTML(kit.subject)}${kit.unit?` · ${escapeHTML(kit.unit)}`:''}</div><div class="project-steps" style="margin-top:10px">${kit.summary.map((line,index)=>`<div class="record-card" style="padding:10px 12px"><div class="record-title">${arabicNumber(index+1)}. ${escapeHTML(line)}</div></div>`).join('')}</div><div class="record-meta" style="margin-top:10px">هذا تلخيص للنص الذي أرسلته، راجع كتابك للتفاصيل والأمثلة.</div></section>`:'';
+        const quiz=showQuiz?`<section class="soft-card" style="padding:15px"><div class="record-top"><div><div class="record-title">اختبار استرجاع تفاعلي</div><div class="record-meta">اكتب الكلمة الناقصة ثم اضغط تحقق. راجع الإجابة في الكتاب.</div></div><div class="stat-icon mint">?</div></div><div class="record-list" style="margin-top:12px">${kit.questions.length?kit.questions.map((question,index)=>`<article class="study-question"><div class="record-title">${arabicNumber(index+1)}. ${escapeHTML(question.prompt)}</div><div class="form-field"><label for="studyAnswer${index}">إجابتك</label><input id="studyAnswer${index}" data-study-answer="${index}" autocomplete="off" placeholder="اكتب الكلمة الناقصة"></div><button class="button secondary" type="button" data-check-study="${index}">تحقق</button><p class="study-feedback" data-study-feedback="${index}" aria-live="polite"></p></article>`).join(''):`<div class="empty-card">ما قدرت أستخرج كلمات مفتاحية من النص. أضف عبارات تعريفية أو نقاطًا أوضح.</div>`}</div><div class="record-meta" data-study-score style="margin-top:10px"></div></section>`:'';
+        const cards=showCards?`<section class="soft-card" style="padding:15px"><div class="record-title">بطاقات المراجعة</div><div class="record-meta">${arabicNumber(kit.questions.length)} بطاقات مبنية على كلمات من النص.</div><div class="record-list" style="margin-top:10px">${kit.questions.slice(0,6).map((question,index)=>`<article class="record-card"><div class="record-title">${arabicNumber(index+1)}. ${escapeHTML(question.prompt)}</div><details style="margin-top:8px"><summary class="record-meta">اكشف الإجابة</summary><div class="record-meta" style="margin-top:6px">${escapeHTML(question.answer)}</div></details></article>`).join('')}</div></section>`:'';
+        output.innerHTML=`<div class="study-output-stack"><div class="section-head"><div><div class="eyebrow">مراجعتك جاهزة</div><h2 class="section-title">${escapeHTML(kit.title||kit.subject)}</h2><div class="section-caption">${escapeHTML(kit.scopeName)} · الفصل ${escapeHTML(kit.term)}</div></div></div>${summary}${quiz}${cards}<button type="button" class="button primary full" data-save-study-kit ${kit.saved?'disabled':''}>${kit.saved?'انحفظت في مساحتي':'احفظ الناتج في مساحتي'}</button></div>`;
+        output.querySelectorAll('[data-check-study]').forEach(button=>button.addEventListener('click',()=>checkStudyAnswer(Number(button.dataset.checkStudy))));
+        output.querySelector('[data-save-study-kit]')?.addEventListener('click',saveStudyKit);
+      }
+      function checkStudyAnswer(index) {
+        if(!studyResult)return;const question=studyResult.questions[index],input=main.querySelector(`[data-study-answer="${index}"]`),feedback=main.querySelector(`[data-study-feedback="${index}"]`);if(!question||!input||!feedback)return;
+        const answer=input.value.trim();if(!answer){feedback.textContent='اكتب إجابتك أولًا.';return;}
+        const correct=normalizeStudyAnswer(answer)===normalizeStudyAnswer(question.answer);studyResult.checked[index]=correct;feedback.innerHTML=correct?'<span style="color:var(--mint)">إجابة صحيحة، ممتاز ✨</span>':`الإجابة من النص: <strong>${escapeHTML(question.answer)}</strong>`;
+        const checked=Object.values(studyResult.checked),right=checked.filter(Boolean).length,score=main.querySelector('[data-study-score]');if(score)score.textContent=checked.length?`نتيجتك حتى الآن: ${arabicNumber(right)} من ${arabicNumber(checked.length)} إجابات تحققت منها`:'';if(correct)input.disabled=true;
+      }
+      function saveStudyKit() {
+        const kit=studyResult;if(!kit||kit.saved)return;const sections=[];
+        sections.push(`المادة: ${kit.subject}${kit.grade?` · ${kit.grade}`:''}\nالفصل الدراسي: ${kit.term}\nالنطاق: ${kit.scopeName}${kit.unit?` · ${kit.unit}`:''}${kit.lesson?` · ${kit.lesson}`:''}`);
+        if(['all','summary'].includes(kit.output))sections.push(`الملخص:\n${kit.summary.map((line,index)=>`${arabicNumber(index+1)}. ${line}`).join('\n')}`);
+        if(['all','quiz'].includes(kit.output))sections.push(`الاختبار ومفتاح الإجابة:\n${kit.questions.map((question,index)=>`${arabicNumber(index+1)}. ${question.prompt}\nالإجابة: ${question.answer}`).join('\n\n')}`);
+        if(['all','flashcards'].includes(kit.output))sections.push(`بطاقات المراجعة: ${kit.questions.length} بطاقة أُضيفت إلى بطاقاتي.`);
+        if(!['flashcards'].includes(kit.output)||kit.questions.length===0)state.notes.unshift({id:createID(),title:`مراجعة ${kit.title||kit.subject}`.slice(0,120),subject:kit.subject,content:sections.join('\n\n'),updatedAt:new Date().toISOString(),source:'study-assistant'});
+        if(['all','flashcards'].includes(kit.output))kit.questions.forEach((question,index)=>state.flashcards.push({id:createID(),title:`${kit.lesson||kit.unit||kit.subject} · ${arabicNumber(index+1)}`.slice(0,120),subject:kit.subject,question:question.prompt,answer:question.answer,dueDate:todayKey(),interval:0,ease:2.5,reps:0,lastReviewed:''}));
+        kit.saved=true;save();renderStudyResult(kit);haptic('success');toast('حفظنا مراجعتك في مساحتي وبطاقاتك');
       }
       function bindLibraryTabs() { main.querySelectorAll('[data-library-tab]').forEach(btn=>btn.addEventListener('click',()=>{librarySection=btn.dataset.libraryTab;haptic('medium');renderLibrary();})); }
       function renderSettings() {
